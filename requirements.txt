@@ -1,7 +1,12 @@
-fastapi
-uvicorn[standard]
-gunicorn
-opencv-python-headless
-numpy
-python-multipart
-pillow
+# Core Backend API & Image Processing
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+gunicorn>=22.0.0
+opencv-python-headless>=4.10.0
+numpy>=2.0.0
+python-multipart>=0.0.9
+pillow>=10.4.0
+
+# Optional: NVIDIA CUDA GPU Acceleration (CuPy + CUDA 12 Runtime/NVRTC)
+# Install Backend/requirements-gpu.txt if you have an NVIDIA GPU:
+#   pip install -r Backend/requirements-gpu.txt

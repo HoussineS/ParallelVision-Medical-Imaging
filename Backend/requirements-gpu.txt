@@ -1,0 +1,7 @@
+# NVIDIA CUDA 12 GPU Acceleration via CuPy (100% Free)
+# Requires an NVIDIA GPU with up-to-date NVIDIA drivers
+cupy-cuda12x>=13.0.0
+nvidia-cuda-runtime-cu12>=12.0.0
+nvidia-cuda-nvrtc-cu12>=12.0.0
+nvidia-cuda-cccl-cu12>=12.0.0
+nvidia-nvjitlink-cu12>=12.0.0

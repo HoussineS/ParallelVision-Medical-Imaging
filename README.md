@@ -1,161 +1,170 @@
-# ParallelVision 
-### High Performance Parallel Image Processing System
+# ParallelVision — CPU & GPU Medical Image Processing
 
-[![Live Demo](https://img.shields.io/badge/Live-Demo-brightgreen?style=for-the-badge&logo=vercel)](https://parallel-image-processing-project.vercel.app/)
+A full-stack **parallel & GPU-accelerated medical image processing platform** built by **Houssine ([HoussineS](https://github.com/HoussineS))** using **FastAPI, OpenCV, NumPy, CuPy (CUDA), React, TypeScript, and Tailwind CSS**.
 
-**ParallelVision** is a full-stack image processing engine engineered to demonstrate the superior efficiency of **parallel computing** over traditional sequential execution. 
+ParallelVision compares **Serial CPU**, **Parallel CPU (`ThreadPool` / `ProcessPool`)**, and **NVIDIA GPU Parallelism (CUDA Cores + CUDA Streams)** side by side on Brain MRI, Brain CT, and Chest CT scans—with automatic noise estimation, contrast enhancement, skull stripping, and Region-of-Interest (ROI) segmentation.
 
-Designed for medical imaging (specifically brain tumor MRI scans), it features a dual mode processing pipeline ("Auto" & "Manual") that leverages **multi-threading** to perform noise reduction, contrast enhancement, and **K-Means clustering segmentation**. The application provides real-time analytics, visualizing the speedup achieved by processing batched image data in parallel.
-
-> **Experience the difference:** Compare serial vs. parallel execution times in real time with our interactive dashboard.
+> **Full Technical Explanation:** See [PROJECT_DOCUMENTATION.md](./PROJECT_DOCUMENTATION.md) for deep explanations of every algorithm, CPU/GPU parallelism mechanics, and what every badge and color overlay means.
 
 ---
 
 ## Key Features
 
-- **Parallel Performance Engine**
-  - Utilizes `ThreadPoolExecutor` to process multiple images simultaneously.
-  - Calculates and displays the exact **Speedup Factor** (Serial Time / Parallel Time).
+- **CPU & GPU Parallel Execution Engines**
+  - **Serial CPU**: Single-core baseline for accurate speedup measurement.
+  - **Parallel CPU**: Choose between `ThreadPoolExecutor` (shared RAM, OpenCV releases GIL) or `ProcessPoolExecutor` (true multi-process parallelism), with selectable worker counts (`1`, `2`, `4`, `8`, `Auto`).
+  - **Parallel GPU (NVIDIA CUDA + CuPy)**: Runs MAD noise estimation, Gaussian denoising, unsharp masking, and custom vectorized **GPU K-Means (`_gpu_kmeans_1d`)** across thousands of CUDA cores, overlapping batches with non-blocking **CUDA Streams**.
+  - **Compare CPU vs GPU Mode**: Runs the exact same batch on **both** Parallel CPU and Parallel GPU and displays side-by-side timing and stage-by-stage speedup.
+  - *Automatic CPU Fallback*: Works out-of-the-box on any CPU-only laptop or server if no NVIDIA GPU / CUDA is present.
 
-- **Intelligent Segmentation**
-  - **Robust K-Means Clustering:** Automatically groups pixel intensities to isolate tumor regions from brain tissue and background, superior to simple thresholding.
-  - **Morphological Operations:** Cleans noise and refines tumor boundaries.
+- **Modality-Aware Medical CV Pipeline**
+  - **Auto Modality Detection**: Classifies each image as `brain_mri`, `brain_ct`, `chest_ct`, or `natural`.
+  - **MAD Noise Estimation & Adaptive Denoising**: Estimates Gaussian noise ($\sigma$) using a Laplacian + Median Absolute Deviation estimator and selects `Skip`, `Mild Bilateral`, `Strong NLM` (CPU), or `Strong Gaussian` (GPU).
+  - **Enhancement**: LAB-space **CLAHE** + **Unsharp Masking** (or manual `Gamma`, `Histogram Equalization`).
+  - **Skull Stripping & Segmentation**: Otsu thresholding + morphological erosion removes the skull ring before **K-Means ($k=3$)** clustering so skull bone isn't mistaken for an abnormality. Dedicated lung-field extraction handles `chest_ct`.
 
-- **Dual Processing Modes**
-  - **Auto Mode:** Automatically detects noise levels and applies optimal thresholds.
-  - **Advanced Mode:** Granular control over algorithms (Bilateral Filter, NLM, CLAHE, etc.).
-
-- **Real-Time Analytics Dashboard**
-  - Live visualization of processing status, time taken, and performance metrics.
-
-- **Interactive Visualization**
-  - **Before/After Sliders:** Compare original vs. processed images side-by-side.
-  - **Mask Overlay:** Clearly highlights segmented tumor regions in red.
-
-- **Modern UI/UX**
-  - "Midnight Aurora" theme featuring glassmorphism, smooth animations, and a responsive layout built with **Tailwind CSS**.
+- **Real-Time Dashboard & Results**
+  - Live progress bar backed by `/status/{session_id}` polling.
+  - Optional Serial Benchmark toggle (disable it to run 2× faster when benchmarking isn't needed).
+  - Per-image metric badges (`Modality`, `Filter Applied`, `ROI %`, `Noise σ`) and interactive before/after comparison sliders.
+  - One-click **Download Results (ZIP)**.
 
 ---
 
-## The Pipeline
-
-The system follows a strict 7-step pipeline to ensure high-quality output:
-
-1. **Upload:** User uploads a batch of MRI scans via the frontend.
-2. **Assignment:** The backend distributes tasks across available threads.
-3. **Noise Detection:** Calculates noise sigma using Median Absolute Deviation (MAD).
-4. **Denoising:** Applies Non-Local Means (NLM) or Bilateral Filtering based on noise intensity.
-5. **Enhancement:** Improves contrast using CLAHE (Contrast Limited Adaptive Histogram Equalization).
-6. **Segmentation:** Isolates the Region of Interest (ROI/Tumor) using K-Means Clustering.
-7. **Metrics:** Aggregates timing data to generate performance reports.
-8. **Output:** Visualize resultant images using a slider (tumor overlay on original image slide to see) and can download them. 
-
----
-
-## Technology Stack
-
-| Layer | Technology | Purpose |
-| :--- | :--- | :--- |
-| **Frontend** | React, TypeScript, Vite | Interactive UI & Visualization |
-| **Styling** | Tailwind CSS, shadcn/ui | Modern, responsive components |
-| **Backend** | Python 3.10+, FastAPI | High-performance async API |
-| **Processing** | OpenCV, NumPy | Image manipulation algorithms |
-| **Concurrency** | `concurrent.futures` | Multi-threaded execution management |
-| **Deployment** | Vercel (FE), Railway (BE) | Cloud hosting |
-
----
-
-## Installation & Setup
-
-This project consists of two distinct parts: the **Backend API** and the **Frontend Dashboard**.
+## Quick Start (Easy Local Setup)
 
 ### Prerequisites
-- Python 3.10+
-- Node.js 16+ & npm
+- **Python 3.10+**
+- **Node.js 18+ & npm**
+- *(Optional for GPU mode)* **NVIDIA GPU** with up-to-date NVIDIA drivers (CUDA 12 runtime packages install via `pip`)
 
-### Backend Setup (FastAPI)
+---
 
-Navigate to the `backend/` directory:
+### 1. Clone the Repository
 
 ```bash
-cd backend
+git clone https://github.com/HoussineS/ParallelVision-Medical-Imaging.git
+cd ParallelVision-Medical-Imaging
+```
 
-# 1. Create a virtual environment
+---
+
+### 2. Backend Setup (FastAPI)
+
+```bash
+cd Backend
+
+# Create and activate a virtual environment
 python -m venv venv
 
-# 2. Activate the virtual environment
-# Windows:
-.\venv\Scripts\activate
-# macOS/Linux:
-source venv/bin/activate
+# Windows (PowerShell):
+.\venv\Scripts\Activate.ps1
+# Windows (CMD):
+# venv\Scripts\activate.bat
+# macOS / Linux:
+# source venv/bin/activate
 
-# 3. Install dependencies
-# Note: Use 'opencv-python-headless' if deploying to a server without GUI
+# Install core CPU dependencies
 pip install -r requirements.txt
 
-# 4. Start the API server
-uvicorn main:app --reload
+# (OPTIONAL) If you have an NVIDIA GPU and want CUDA GPU mode:
+pip install -r requirements-gpu.txt
+
+# Start the backend server
+uvicorn main:app --host 127.0.0.1 --port 8000
 ```
-Backend running at → http://127.0.0.1:8000
 
-### Frontend Setup (React)
+Verify the backend is online by opening: **http://127.0.0.1:8000/api/health**  
+You should see `{"status": "online", "gpu_available": true/false, ...}`.
 
-Open a new terminal and navigate to the frontend/ directory:
+---
 
-```sh
-cd frontend
+### 3. Frontend Setup (React + Vite)
 
-# 1. Install dependencies
+Open a **second terminal**:
+
+```bash
+cd Frontend
+
+# Install npm packages
 npm install
 
-# 2. Start the development server
+# Create your local .env file from the example
+# Windows PowerShell:
+Copy-Item .env.example .env
+# macOS / Linux:
+# cp .env.example .env
+
+# Start the frontend dev server
 npm run dev
 ```
-Frontend running at → http://localhost:5173
+
+Open your browser at **http://localhost:8080**!
+
+---
+
+## How to Use the App
+
+1. **Choose a Processing Mode**:
+   - **Auto Pilot**: Automatically measures noise, enhances contrast, strips the skull, and segments ROIs.
+   - **Manual Override**: Manually choose Denoising (`None`, `Auto`, `Median`, `Gaussian`, `Bilateral`, `NLM`), Enhancement (`CLAHE`, `Gamma`, `Unsharp`, `Hist Eq`), Segmentation (`Auto`, `GrabCut`, `None`), **CPU Executor** (`ThreadPool` / `ProcessPool`), **Parallel Workers / CUDA Streams** (`1`, `2`, `4`, `8`, `Auto`), and **Serial Benchmark** on/off.
+2. **Choose Compute Engine**:
+   - **CPU Parallel** — Runs on your CPU cores.
+   - **GPU Parallel (CUDA)** — Runs on your NVIDIA GPU with CUDA Streams *(enabled automatically when CUDA is detected)*.
+   - **Compare CPU vs GPU** — Runs **both** on the same batch and shows the exact time & speedup difference.
+3. **Upload Scans**: Drag & drop `.png`, `.jpg`, or `.jpeg` scans (sample scans are included in `Test Images/`), then click **START PROCESSING**.
+4. **Inspect Results**:
+   - Drag the comparison slider left/right (`PROCESSED` vs `ORIGINAL`).
+   - Read the badges on each card (`brain_mri` / `brain_ct` / `chest_ct`, filter used, `ROI %`, noise `σ`).
+   - Download all processed images together as a `.zip` file.
+
+---
+
+## Sample Benchmark (10 MRI/CT Scans on RTX 3050 Laptop GPU)
+
+| Execution Mode | Time | Speedup vs Serial CPU |
+|---|---|---|
+| **Serial CPU** (1 core) | `1.72s` | `1.00x` |
+| **Parallel CPU** (`ThreadPool`, 4 workers) | `0.83s` | `2.08x` |
+| **Serial GPU** (1 CUDA Stream) | `0.62s` | `2.77x` |
+| **Parallel GPU** (4 CUDA Streams + GPU K-Means) | **`0.33s`** | **`5.26x`** (**`2.54x`** vs Parallel CPU) |
+
+---
 
 ## Project Structure
-```
-ParallelVision/
-├── backend/
-│   ├── main.py
-│   ├── image_pipeline.py
-│   ├── processor.py
-│   ├── job_store.py
-│   ├── Dockerfile
-│   ├── requirements.txt
-│   ├── uploads/
-│   └── outputs/
-├── frontend/
+
+```text
+ParallelVision-Medical-Imaging/
+├── Backend/
+│   ├── main.py               # FastAPI routes, file sanitization, startup GPU warmup & cleanup
+│   ├── processor.py          # Serial, ThreadPool, ProcessPool, and CUDA Stream GPU executors
+│   ├── image_pipeline.py     # CPU OpenCV pipeline (MAD, CLAHE, skull stripping, K-Means, chest CT)
+│   ├── gpu_pipeline.py       # CuPy CUDA pipeline (GPU convolution, Gaussian, unsharp, GPU K-Means)
+│   ├── job_store.py          # In-memory job status, progress, and results store
+│   ├── requirements.txt      # Core CPU Python dependencies
+│   └── requirements-gpu.txt  # Optional NVIDIA CUDA 12 GPU dependencies (CuPy)
+├── Frontend/
 │   ├── src/
-│   │   ├── components/
-│   │   │   ├── ui/
-│   │   │   ├── AdvancedControls.tsx
-│   │   │   ├── ApiStatus.tsx
-│   │   │   ├── CpuVisualization.tsx
-│   │   │   ├── Header.tsx
-│   │   │   ├── ImageComparison.tsx
-│   │   │   ├── ImageUploader.tsx
-│   │   │   ├── LandingPipeline.tsx
-│   │   │   ├── NavLink.tsx
-│   │   │   ├── PerformanceChart.tsx
-│   │   │   ├── PipelineVisualization.tsx
-│   │   │   └── ResultCard.tsx
-│   │   ├── hooks/
-│   │   │   └── use-mobile.ts
-│   │   ├── lib/
-│   │   │   ├── api.ts
-│   │   │   └── utils.ts
-│   │   ├── pages/
-│   │   │   ├── Dashboard.tsx
-│   │   │   ├── Index.tsx
-│   │   │   └── NotFound.tsx
-│   │   ├── App.tsx
-│   │   └── index.css
-│   ├── public/
+│   │   ├── components/       # AdvancedControls, ImageUploader, ApiStatus, Header, UI primitives
+│   │   ├── lib/api.ts        # Typed API client & real-time status polling
+│   │   └── pages/Dashboard.tsx
+│   ├── .env.example          # Sample frontend environment config
 │   ├── package.json
 │   └── vite.config.ts
+├── Test Images/              # Sample brain MRI/CT images for testing
+├── PROJECT_DOCUMENTATION.md  # Detailed architecture, algorithms, GPU parallelism & badge guide
+├── requirements.txt          # Root dependencies for Docker / HF Spaces deployment
+├── Dockerfile                # Container configuration
 └── README.md
 ```
 
+---
+
+## Disclaimer & Acknowledgments
+
+- **Educational / Research Use Only**: Classical K-Means and thresholding highlight pixel-intensity Regions of Interest (ROIs) and are **not** a clinical medical diagnosis tool.
+- Built upon the open-source foundation of [Hassaan-Asghar/Parallel-Image-Processing-Project](https://github.com/Hassaan-Asghar/Parallel-Image-Processing-Project), expanded by **Houssine ([HoussineS](https://github.com/HoussineS))** with skull stripping, modality detection, `ProcessPoolExecutor`, real progress tracking, per-image metrics, and **NVIDIA CUDA / CuPy GPU Stream parallelism**.
+
 ## License
-MIT License © 2025 ParallelVision. All rights reserved. Parallel and Distributed Computing Project.
+
+MIT License
