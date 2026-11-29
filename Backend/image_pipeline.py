@@ -4,6 +4,19 @@ import numpy as np
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+try:
+    from cnn_segmentation import (
+        is_cnn_available,
+        segment_brain_unet,
+        apply_cnn_overlay,
+    )
+    _CNN_IMPORT_OK = True
+except ImportError:
+    _CNN_IMPORT_OK = False
+    def is_cnn_available(): return False
+    def segment_brain_unet(img, threshold=0.5): return None, None, None
+    def apply_cnn_overlay(img, mask): return img
+
 
 def load_images(img_paths):
     data = []
@@ -336,10 +349,41 @@ def auto_enhance(img):
 
 
 def auto_segment(image, modality="brain_mri"):
-    """Modality-aware segmentation dispatcher."""
+    """Modality-aware segmentation dispatcher.
+
+    For brain_mri: uses pretrained U-Net CNN when available, falls back to K-Means.
+    For chest_ct:  uses CT-specific K-Means pipeline.
+    For natural:   skips segmentation.
+    """
     if modality == "natural":
         return None, "skip", None
 
+    # ── Brain MRI: prefer pretrained U-Net ──────────────────────
+    if modality == "brain_mri" and _CNN_IMPORT_OK and is_cnn_available():
+        mask, roi_bbox, max_prob = segment_brain_unet(image)
+        if mask is not None and max_prob is not None and max_prob >= 0.5:
+            total_pixels = mask.shape[0] * mask.shape[1]
+            roi_pixels = int(np.sum(mask > 0))
+            roi_area_pct = round((roi_pixels / total_pixels) * 100, 2) if total_pixels > 0 else 0
+            return mask, "unet", {
+                "roi_area_pct": roi_area_pct,
+                "roi_bbox": roi_bbox,
+                "cnn_confidence": round(float(max_prob), 4),
+                "segment_method": "unet",
+            }
+        # Fallthrough to K-Means if CNN finds nothing
+        mask_km, roi_bbox_km = segment_mri_robust(image, modality=modality)
+        if mask_km is None or np.sum(mask_km) == 0:
+            return None, "skip", None
+        total_pixels = mask_km.shape[0] * mask_km.shape[1]
+        roi_area_pct = round((int(np.sum(mask_km > 0)) / total_pixels) * 100, 2)
+        return mask_km, "segmented", {
+            "roi_area_pct": roi_area_pct,
+            "roi_bbox": roi_bbox_km,
+            "segment_method": "kmeans",
+        }
+
+    # ── CT / fallback K-Means ────────────────────────────────────
     if modality == "chest_ct":
         mask, roi_bbox = segment_chest_ct(image)
     else:
@@ -348,12 +392,14 @@ def auto_segment(image, modality="brain_mri"):
     if mask is None or np.sum(mask) == 0:
         return None, "skip", None
 
-    # Calculate ROI area percentage
     total_pixels = mask.shape[0] * mask.shape[1]
-    roi_pixels = np.sum(mask > 0)
+    roi_pixels = int(np.sum(mask > 0))
     roi_area_pct = round((roi_pixels / total_pixels) * 100, 2) if total_pixels > 0 else 0
-
-    return mask, "segmented", {"roi_area_pct": roi_area_pct, "roi_bbox": roi_bbox}
+    return mask, "segmented", {
+        "roi_area_pct": roi_area_pct,
+        "roi_bbox": roi_bbox,
+        "segment_method": "kmeans",
+    }
 
 
 # ──────────────────────────────────────────────────────────────
@@ -390,11 +436,19 @@ def process_single_image_auto(img_path, img_data, lower_threshold, upper_thresho
     if seg_info:
         metrics["roi_area_pct"] = seg_info.get("roi_area_pct", 0)
         metrics["roi_bbox"] = seg_info.get("roi_bbox")
+        if "cnn_confidence" in seg_info:
+            metrics["cnn_confidence"] = seg_info["cnn_confidence"]
+        if "segment_method" in seg_info:
+            metrics["segment_method"] = seg_info["segment_method"]
 
     if mask is None:
         return img_path, enhanced_img, metrics
     else:
-        final_segmented_image = apply_mask_overlay(enhanced_img, mask)
+        # Use CNN overlay style when U-Net was used
+        if seg_status == "unet" and _CNN_IMPORT_OK:
+            final_segmented_image = apply_cnn_overlay(enhanced_img, mask)
+        else:
+            final_segmented_image = apply_mask_overlay(enhanced_img, mask)
         return img_path, final_segmented_image, metrics
 
 
@@ -519,11 +573,47 @@ def process_single_image_advanced(img_path, img_data, noise_mode="none", enhance
         if seg_info:
             metrics["roi_area_pct"] = seg_info.get("roi_area_pct", 0)
             metrics["roi_bbox"] = seg_info.get("roi_bbox")
+            if "cnn_confidence" in seg_info:
+                metrics["cnn_confidence"] = seg_info["cnn_confidence"]
+            if "segment_method" in seg_info:
+                metrics["segment_method"] = seg_info["segment_method"]
         if mask is None:
             return img_path, enhanced, metrics
         else:
-            final_img = apply_mask_overlay(enhanced, mask)
+            final_img = apply_cnn_overlay(enhanced, mask) if seg_status == "unet" and _CNN_IMPORT_OK else apply_mask_overlay(enhanced, mask)
             return img_path, final_img, metrics
+    elif segment_mode == "unet":
+        # Explicit U-Net request
+        if _CNN_IMPORT_OK and is_cnn_available():
+            mask, roi_bbox, max_prob = segment_brain_unet(enhanced)
+            t3 = time.time()
+            metrics["segment_time"] = round(t3 - t2, 4)
+            if mask is not None and max_prob is not None and max_prob >= 0.5:
+                total_pixels = mask.shape[0] * mask.shape[1]
+                metrics["roi_area_pct"] = round((int(np.sum(mask > 0)) / total_pixels) * 100, 2)
+                metrics["roi_bbox"] = roi_bbox
+                metrics["cnn_confidence"] = round(float(max_prob), 4)
+                metrics["segment_method"] = "unet"
+                metrics["segmentation_status"] = "unet"
+                return img_path, apply_cnn_overlay(enhanced, mask), metrics
+            else:
+                metrics["segmentation_status"] = "unet_no_roi"
+                metrics["cnn_confidence"] = round(float(max_prob), 4) if max_prob is not None else 0.0
+                metrics["segment_method"] = "unet"
+                return img_path, enhanced, metrics
+        else:
+            # CNN not available → fall back to auto K-Means
+            mask, seg_status, seg_info = auto_segment(enhanced, modality=modality)
+            t3 = time.time()
+            metrics["segment_time"] = round(t3 - t2, 4)
+            metrics["segmentation_status"] = "kmeans_fallback"
+            metrics["segment_method"] = "kmeans"
+            if seg_info:
+                metrics["roi_area_pct"] = seg_info.get("roi_area_pct", 0)
+                metrics["roi_bbox"] = seg_info.get("roi_bbox")
+            if mask is None:
+                return img_path, enhanced, metrics
+            return img_path, apply_mask_overlay(enhanced, mask), metrics
     elif segment_mode == "grabcut":
         mask = grabcut_segmentation(enhanced)
         t3 = time.time()

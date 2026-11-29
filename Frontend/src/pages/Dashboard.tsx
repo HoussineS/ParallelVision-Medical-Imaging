@@ -130,6 +130,17 @@ const CompactComparisonSlider = ({ clean, result, filename, metrics }: { clean: 
                 ROI {metrics.roi_area_pct}%
               </span>
             )}
+            {metrics.cnn_confidence !== undefined && (
+              metrics.cnn_confidence >= 0.5 ? (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[8px] font-bold">
+                  🤖 AI {Math.round(metrics.cnn_confidence * 100)}%
+                </span>
+              ) : (
+                <span className="px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-400 text-[8px] font-bold">
+                  No ROI Detected
+                </span>
+              )
+            )}
             {metrics.noise_sigma !== undefined && metrics.noise_sigma !== null && (
               <span className="px-1.5 py-0.5 rounded bg-yellow-500/20 text-yellow-300 text-[8px] font-bold">
                 σ{metrics.noise_sigma}
@@ -151,6 +162,7 @@ const Dashboard = () => {
   const [isZipping, setIsZipping] = useState(false);
   const [gpuAvailable, setGpuAvailable] = useState<boolean>(false);
   const [gpuName, setGpuName] = useState<string | null>(null);
+  const [cnnAvailable, setCnnAvailable] = useState<boolean>(false);
 
   const [options, setOptions] = useState<ProcessOptions>({
     mode: 'auto',
@@ -169,6 +181,7 @@ const Dashboard = () => {
     getSystemCapabilities().then((caps) => {
       setGpuAvailable(caps.gpu_available);
       setGpuName(caps.gpu_name);
+      setCnnAvailable(caps.cnn_available);
     });
   }, []);
 
@@ -333,6 +346,13 @@ const Dashboard = () => {
                           : 'bg-slate-800 text-slate-400 border border-white/10'
                       }`}>
                         {gpuAvailable ? `CUDA Ready: ${gpuName || 'NVIDIA GPU'}` : 'GPU Offline (CPU Only)'}
+                      </span>
+                      <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-mono ml-2 ${
+                        cnnAvailable
+                          ? 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
+                          : 'bg-slate-800 text-slate-400 border border-white/10'
+                      }`}>
+                        {cnnAvailable ? '🤖 U-Net CNN Ready' : 'CNN Not Loaded'}
                       </span>
                     </div>
 

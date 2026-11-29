@@ -13,6 +13,10 @@ export interface ImageMetrics {
   segmentation_status?: string;
   roi_area_pct?: number;
   roi_bbox?: { x: number; y: number; w: number; h: number } | null;
+  /** Pretrained U-Net confidence score (0–1). Present only when segment_method === 'unet'. */
+  cnn_confidence?: number;
+  /** Which algorithm produced the segmentation mask: 'unet' | 'kmeans' | 'grabcut' | 'kmeans_fallback'. */
+  segment_method?: string;
 }
 
 export interface ProcessingResult {
@@ -84,7 +88,7 @@ export interface ProcessOptions {
   mode: 'auto' | 'advanced';
   noise_mode: 'none' | 'median' | 'gaussian' | 'bilateral' | 'nlm' | 'auto';
   enhance_mode: 'none' | 'clahe' | 'gamma' | 'unsharp' | 'hist' | 'auto';
-  segment_mode: 'none' | 'auto' | 'grabcut';
+  segment_mode: 'none' | 'auto' | 'grabcut' | 'unet';
   benchmark: boolean;
   executor_type: 'thread' | 'process';
   max_workers: string;
@@ -104,6 +108,7 @@ export const getSystemCapabilities = async (): Promise<{
   online: boolean;
   gpu_available: boolean;
   gpu_name: string | null;
+  cnn_available: boolean;
 }> => {
   try {
     const res = await axios.get(`${API_BASE_URL}/api/health`);
@@ -111,9 +116,10 @@ export const getSystemCapabilities = async (): Promise<{
       online: res.data.status === 'online',
       gpu_available: Boolean(res.data.gpu_available),
       gpu_name: res.data.gpu_name || null,
+      cnn_available: Boolean(res.data.cnn_available),
     };
   } catch (error) {
-    return { online: false, gpu_available: false, gpu_name: null };
+    return { online: false, gpu_available: false, gpu_name: null, cnn_available: false };
   }
 };
 

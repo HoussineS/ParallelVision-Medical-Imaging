@@ -64,6 +64,7 @@ export const AdvancedControls = ({ options, setOptions }: AdvancedControlsProps)
             onChange={(e) => handleChange(e, 'segment_mode')}
           >
             <option value="none">None</option>
+            <option value="unet">🤖 AI U-Net (Pretrained CNN)</option>
             <option value="auto">Auto (ROI/Tumor)</option>
             <option value="grabcut">GrabCut (Foreground)</option>
           </select>

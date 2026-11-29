@@ -21,6 +21,14 @@ from processor import (
     warmup_gpu,
 )
 
+try:
+    from cnn_segmentation import warmup_cnn, is_cnn_available as _is_cnn_available
+    _CNN_AVAILABLE_FN = _is_cnn_available
+    _CNN_WARMUP_FN = warmup_cnn
+except ImportError:
+    _CNN_AVAILABLE_FN = lambda: False
+    _CNN_WARMUP_FN = lambda: None
+
 app = FastAPI(title="Parallel Image Processing Backend")
 
 app.add_middleware(
@@ -66,6 +74,7 @@ def startup_tasks():
                 except Exception:
                     pass
     warmup_gpu()
+    _CNN_WARMUP_FN()
 
 
 @app.get("/api/health")
@@ -75,6 +84,7 @@ def health_check():
         "environment": "huggingface_spaces" if os.environ.get('HUGGINGFACE_SPACES') else "local",
         "gpu_available": is_gpu_available(),
         "gpu_name": get_gpu_name(),
+        "cnn_available": _CNN_AVAILABLE_FN(),
     }
 
 

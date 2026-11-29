@@ -6,5 +6,10 @@ numpy>=2.0.0
 python-multipart>=0.0.9
 pillow>=10.4.0
 
+# Pretrained CNN brain MRI segmentation (mateuszbuda/brain-segmentation-pytorch via torch.hub)
+# CPU-only build — works on all machines without an NVIDIA GPU
+torch>=2.1.0
+torchvision>=0.16.0
+
 # Optional: For NVIDIA CUDA GPU acceleration, also install:
 #   pip install -r requirements-gpu.txt
