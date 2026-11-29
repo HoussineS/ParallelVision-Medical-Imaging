@@ -1,8 +1,8 @@
-# ParallelVision — CPU & GPU Medical Image Processing
+﻿# ParallelVision — CPU & GPU Medical Image Processing
 
-A full-stack **parallel & GPU-accelerated medical image processing platform** built by **Houssine ([HoussineS](https://github.com/HoussineS))** using **FastAPI, OpenCV, NumPy, CuPy (CUDA), React, TypeScript, and Tailwind CSS**.
+A full-stack **parallel & GPU-accelerated medical image processing platform** built by **Houssine ([HoussineS](https://github.com/HoussineS))** using **FastAPI, OpenCV, NumPy, CuPy (CUDA), PyTorch (U-Net CNN), React, TypeScript, and Tailwind CSS**.
 
-ParallelVision compares **Serial CPU**, **Parallel CPU (`ThreadPool` / `ProcessPool`)**, and **NVIDIA GPU Parallelism (CUDA Cores + CUDA Streams)** side by side on Brain MRI, Brain CT, and Chest CT scans—with automatic noise estimation, contrast enhancement, skull stripping, and Region-of-Interest (ROI) segmentation.
+ParallelVision compares **Serial CPU**, **Parallel CPU (`ThreadPool` / `ProcessPool`)**, and **NVIDIA GPU Parallelism (CUDA Cores + CUDA Streams)** side by side on Brain MRI, Brain CT, and Chest CT scans — with automatic noise estimation, contrast enhancement, skull stripping, **pretrained U-Net CNN brain tumor segmentation**, and Region-of-Interest (ROI) detection.
 
 > **Full Technical Explanation:** See [PROJECT_DOCUMENTATION.md](./PROJECT_DOCUMENTATION.md) for deep explanations of every algorithm, CPU/GPU parallelism mechanics, and what every badge and color overlay means.
 
@@ -22,7 +22,8 @@ ParallelVision compares **Serial CPU**, **Parallel CPU (`ThreadPool` / `ProcessP
   - **MAD Noise Estimation & Adaptive Denoising**: Estimates Gaussian noise ($\sigma$) using a Laplacian + Median Absolute Deviation estimator and selects `Skip`, `Mild Bilateral`, `Strong NLM` (CPU), or `Strong Gaussian` (GPU).
   - **Enhancement**: LAB-space **CLAHE** + **Unsharp Masking** (or manual `Gamma`, `Histogram Equalization`).
   - **Skull Stripping & Segmentation**: Otsu thresholding + morphological erosion removes the skull ring before **K-Means ($k=3$)** clustering so skull bone isn't mistaken for an abnormality. Dedicated lung-field extraction handles `chest_ct`.
-
+  - **🤖 Pretrained U-Net CNN Segmentation** *(new)*: For `brain_mri`, uses [`mateuszbuda/brain-segmentation-pytorch`](https://github.com/mateuszbuda/brain-segmentation-pytorch) — a U-Net trained on the TCIA LGG Brain MRI dataset — to detect tumor/abnormality regions. Loaded once at startup via PyTorch Hub (~30 MB, **downloaded only once**, then cached permanently at `~/.cache/torch/hub/`). Shows a **red fill + cyan contour** overlay with an `AI XX%` confidence badge. Falls back to K-Means automatically if confidence < 50 % or PyTorch is not installed.
+  - **:robot: Pretrained U-Net CNN Segmentation** *(new)*: For `brain_mri`, uses [`mateuszbuda/brain-segmentation-pytorch`](https://github.com/mateuszbuda/brain-segmentation-pytorch) — a U-Net trained on the TCIA LGG Brain MRI dataset — to detect tumor/abnormality regions. Loaded once at startup via PyTorch Hub (~30 MB, downloaded only once, cached at `~/.cache/torch/hub/`). Result shows a **red fill + cyan contour** overlay with a confidence badge (e.g. `AI 97%`). Falls back to K-Means if no abnormality found (confidence < 50%) or if PyTorch is unavailable.
 - **Real-Time Dashboard & Results**
   - Live progress bar backed by `/status/{session_id}` polling.
   - Optional Serial Benchmark toggle (disable it to run 2× faster when benchmarking isn't needed).
@@ -107,7 +108,7 @@ Open your browser at **http://localhost:8080**!
 
 1. **Choose a Processing Mode**:
    - **Auto Pilot**: Automatically measures noise, enhances contrast, strips the skull, and segments ROIs.
-   - **Manual Override**: Manually choose Denoising (`None`, `Auto`, `Median`, `Gaussian`, `Bilateral`, `NLM`), Enhancement (`CLAHE`, `Gamma`, `Unsharp`, `Hist Eq`), Segmentation (`Auto`, `GrabCut`, `None`), **CPU Executor** (`ThreadPool` / `ProcessPool`), **Parallel Workers / CUDA Streams** (`1`, `2`, `4`, `8`, `Auto`), and **Serial Benchmark** on/off.
+   - **Manual Override**: Manually choose Denoising (`None`, `Auto`, `Median`, `Gaussian`, `Bilateral`, `NLM`), Enhancement (`CLAHE`, `Gamma`, `Unsharp`, `Hist Eq`), Segmentation (`🤖 AI U-Net`, `Auto`, `GrabCut`, `None`), **CPU Executor** (`ThreadPool` / `ProcessPool`), **Parallel Workers / CUDA Streams** (`1`, `2`, `4`, `8`, `Auto`), and **Serial Benchmark** on/off.
 2. **Choose Compute Engine**:
    - **CPU Parallel** — Runs on your CPU cores.
    - **GPU Parallel (CUDA)** — Runs on your NVIDIA GPU with CUDA Streams *(enabled automatically when CUDA is detected)*.
@@ -115,7 +116,7 @@ Open your browser at **http://localhost:8080**!
 3. **Upload Scans**: Drag & drop `.png`, `.jpg`, or `.jpeg` scans (sample scans are included in `Test Images/`), then click **START PROCESSING**.
 4. **Inspect Results**:
    - Drag the comparison slider left/right (`PROCESSED` vs `ORIGINAL`).
-   - Read the badges on each card (`brain_mri` / `brain_ct` / `chest_ct`, filter used, `ROI %`, noise `σ`).
+   - Read the badges on each card (`brain_mri` / `brain_ct` / `chest_ct`, filter used, `ROI %`, noise `σ`, `AI XX%` CNN confidence).
    - Download all processed images together as a `.zip` file.
 
 ---
@@ -138,10 +139,11 @@ ParallelVision-Medical-Imaging/
 ├── Backend/
 │   ├── main.py               # FastAPI routes, file sanitization, startup GPU warmup & cleanup
 │   ├── processor.py          # Serial, ThreadPool, ProcessPool, and CUDA Stream GPU executors
-│   ├── image_pipeline.py     # CPU OpenCV pipeline (MAD, CLAHE, skull stripping, K-Means, chest CT)
-│   ├── gpu_pipeline.py       # CuPy CUDA pipeline (GPU convolution, Gaussian, unsharp, GPU K-Means)
+│   ├── image_pipeline.py     # CPU pipeline (MAD noise, CLAHE, skull stripping, K-Means, chest CT)
+│   ├── gpu_pipeline.py       # CuPy CUDA pipeline (GPU Gaussian, unsharp, GPU K-Means, U-Net)
+│   ├── cnn_segmentation.py   # Pretrained U-Net CNN brain tumor segmentation (mateuszbuda/brain-segmentation-pytorch)
 │   ├── job_store.py          # In-memory job status, progress, and results store
-│   ├── requirements.txt      # Core CPU Python dependencies
+│   ├── requirements.txt      # Core CPU Python dependencies (incl. torch>=2.1.0)
 │   └── requirements-gpu.txt  # Optional NVIDIA CUDA 12 GPU dependencies (CuPy)
 ├── Frontend/
 │   ├── src/
@@ -162,8 +164,8 @@ ParallelVision-Medical-Imaging/
 
 ## Disclaimer & Acknowledgments
 
-- **Educational / Research Use Only**: Classical K-Means and thresholding highlight pixel-intensity Regions of Interest (ROIs) and are **not** a clinical medical diagnosis tool.
-- Built upon the open-source foundation of [Hassaan-Asghar/Parallel-Image-Processing-Project](https://github.com/Hassaan-Asghar/Parallel-Image-Processing-Project), expanded by **Houssine ([HoussineS](https://github.com/HoussineS))** with skull stripping, modality detection, `ProcessPoolExecutor`, real progress tracking, per-image metrics, and **NVIDIA CUDA / CuPy GPU Stream parallelism**.
+- **Educational / Research Use Only**: Classical K-Means / thresholding and the pretrained U-Net CNN highlight pixel-intensity Regions of Interest (ROIs) and **are not** a clinical medical diagnosis tool. The U-Net was trained on the TCIA LGG dataset; confidence scores are indicative only.
+- Built upon the open-source foundation of [Hassaan-Asghar/Parallel-Image-Processing-Project](https://github.com/Hassaan-Asghar/Parallel-Image-Processing-Project), expanded by **Houssine ([HoussineS](https://github.com/HoussineS))** with skull stripping, modality detection, `ProcessPoolExecutor`, real progress tracking, per-image metrics, **NVIDIA CUDA / CuPy GPU Stream parallelism**, and **pretrained U-Net CNN brain MRI segmentation** (`mateuszbuda/brain-segmentation-pytorch`).
 
 ## License
 
