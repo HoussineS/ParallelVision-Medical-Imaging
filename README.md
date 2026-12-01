@@ -99,7 +99,12 @@ uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
 Verify the backend is online by opening: **http://127.0.0.1:8000/api/health**  
-You should see `{"status": "online", "gpu_available": true/false, ...}`.
+You should see `{"status": "online", "gpu_available": true/false, "cnn_available": true}`.
+
+> **Pretrained U-Net CNN Model Source (GitHub):**  
+> The Brain MRI segmentation model is downloaded **automatically once** on first startup via `torch.hub.load("mateuszbuda/brain-segmentation-pytorch", "unet", pretrained=True)` and cached locally at `~/.cache/torch/hub/` (~30 MB).  
+> - **GitHub Repo:** https://github.com/mateuszbuda/brain-segmentation-pytorch  
+> - **Direct Pretrained Weights (`.pt`):** https://github.com/mateuszbuda/brain-segmentation-pytorch/releases/download/v1.0/unet-e012d006.pt
 
 ---
 
