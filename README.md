@@ -22,12 +22,36 @@ ParallelVision compares **Serial CPU**, **Parallel CPU (`ThreadPool` / `ProcessP
   - **MAD Noise Estimation & Adaptive Denoising**: Estimates Gaussian noise ($\sigma$) using a Laplacian + Median Absolute Deviation estimator and selects `Skip`, `Mild Bilateral`, `Strong NLM` (CPU), or `Strong Gaussian` (GPU).
   - **Enhancement**: LAB-space **CLAHE** + **Unsharp Masking** (or manual `Gamma`, `Histogram Equalization`).
   - **Skull Stripping & Segmentation**: Otsu thresholding + morphological erosion removes the skull ring before **K-Means ($k=3$)** clustering so skull bone isn't mistaken for an abnormality. Dedicated lung-field extraction handles `chest_ct`.
+  - **Pretrained U-Net CNN Segmentation**: For `brain_mri`, uses [`mateuszbuda/brain-segmentation-pytorch`](https://github.com/mateuszbuda/brain-segmentation-pytorch) (trained on the TCIA LGG Brain MRI dataset) via PyTorch Hub (~30 MB, downloaded once and cached at `~/.cache/torch/hub/`). Outputs a **red fill + cyan contour** overlay with an `AI XX%` confidence badge, falling back to K-Means automatically when needed.
 
 - **Real-Time Dashboard & Results**
   - Live progress bar backed by `/status/{session_id}` polling.
   - Optional Serial Benchmark toggle (disable it to run 2× faster when benchmarking isn't needed).
   - Per-image metric badges (`Modality`, `Filter Applied`, `ROI %`, `Noise σ`) and interactive before/after comparison sliders.
   - One-click **Download Results (ZIP)**.
+
+---
+
+## Screenshots
+
+### 1. Landing Page & Live Backend Status
+![Landing page and backend connection](./screenshots/hone_app.png)
+
+### 2. Processing Dashboard (CUDA GPU & U-Net CNN Ready)
+![Dashboard with CUDA GPU and U-Net CNN status](./screenshots/ui_of_the_app.png)
+
+### 3. Batch Upload & Real-Time Pipeline Progress
+| Batch Upload Queue (16 Brain CT & MRI Scans) | Live Progress Tracking |
+| :---: | :---: |
+| ![Batch upload queue](./screenshots/upload_images.png) | ![Processing progress](./screenshots/processing.png) |
+
+### 4. CPU vs GPU Performance Benchmarks
+![CPU vs GPU side-by-side comparison](./screenshots/result_of_gpu_cpu_seq_par2.png)
+
+![Total speedup and per-stage breakdown](./screenshots/result_of_gpu_cpu_seq_par1.png)
+
+### 5. Interactive Before / After Visualization & Metric Badges
+![Before and after MRI/CT segmentation sliders](./screenshots/result_of_mri_improve.png)
 
 ---
 
@@ -106,8 +130,8 @@ Open your browser at **http://localhost:8080**!
 ## How to Use the App
 
 1. **Choose a Processing Mode**:
-   - **Auto Pilot**: Automatically measures noise, enhances contrast, strips the skull, and segments ROIs.
-   - **Manual Override**: Manually choose Denoising (`None`, `Auto`, `Median`, `Gaussian`, `Bilateral`, `NLM`), Enhancement (`CLAHE`, `Gamma`, `Unsharp`, `Hist Eq`), Segmentation (`Auto`, `GrabCut`, `None`), **CPU Executor** (`ThreadPool` / `ProcessPool`), **Parallel Workers / CUDA Streams** (`1`, `2`, `4`, `8`, `Auto`), and **Serial Benchmark** on/off.
+   - **Auto Pilot**: Automatically measures noise, enhances contrast, strips the skull, and segments ROIs (using U-Net CNN for Brain MRI).
+   - **Manual Override**: Manually choose Denoising (`None`, `Auto`, `Median`, `Gaussian`, `Bilateral`, `NLM`), Enhancement (`CLAHE`, `Gamma`, `Unsharp`, `Hist Eq`), Segmentation (`AI U-Net`, `Auto`, `GrabCut`, `None`), **CPU Executor** (`ThreadPool` / `ProcessPool`), **Parallel Workers / CUDA Streams** (`1`, `2`, `4`, `8`, `Auto`), and **Serial Benchmark** on/off.
 2. **Choose Compute Engine**:
    - **CPU Parallel** — Runs on your CPU cores.
    - **GPU Parallel (CUDA)** — Runs on your NVIDIA GPU with CUDA Streams *(enabled automatically when CUDA is detected)*.
@@ -115,7 +139,7 @@ Open your browser at **http://localhost:8080**!
 3. **Upload Scans**: Drag & drop `.png`, `.jpg`, or `.jpeg` scans (sample scans are included in `Test Images/`), then click **START PROCESSING**.
 4. **Inspect Results**:
    - Drag the comparison slider left/right (`PROCESSED` vs `ORIGINAL`).
-   - Read the badges on each card (`brain_mri` / `brain_ct` / `chest_ct`, filter used, `ROI %`, noise `σ`).
+   - Read the badges on each card (`brain_mri` / `brain_ct` / `chest_ct`, filter used, `ROI %`, noise `σ`, `AI XX%` CNN confidence).
    - Download all processed images together as a `.zip` file.
 
 ---
@@ -136,12 +160,13 @@ Open your browser at **http://localhost:8080**!
 ```text
 ParallelVision-Medical-Imaging/
 ├── Backend/
-│   ├── main.py               # FastAPI routes, file sanitization, startup GPU warmup & cleanup
+│   ├── main.py               # FastAPI routes, file sanitization, startup GPU & CNN warmup
 │   ├── processor.py          # Serial, ThreadPool, ProcessPool, and CUDA Stream GPU executors
 │   ├── image_pipeline.py     # CPU OpenCV pipeline (MAD, CLAHE, skull stripping, K-Means, chest CT)
 │   ├── gpu_pipeline.py       # CuPy CUDA pipeline (GPU convolution, Gaussian, unsharp, GPU K-Means)
+│   ├── cnn_segmentation.py   # Pretrained U-Net CNN brain MRI segmentation (PyTorch Hub)
 │   ├── job_store.py          # In-memory job status, progress, and results store
-│   ├── requirements.txt      # Core CPU Python dependencies
+│   ├── requirements.txt      # Core CPU Python dependencies (incl. torch & torchvision)
 │   └── requirements-gpu.txt  # Optional NVIDIA CUDA 12 GPU dependencies (CuPy)
 ├── Frontend/
 │   ├── src/
@@ -151,6 +176,7 @@ ParallelVision-Medical-Imaging/
 │   ├── .env.example          # Sample frontend environment config
 │   ├── package.json
 │   └── vite.config.ts
+├── screenshots/              # Application & benchmark screenshots
 ├── Test Images/              # Sample brain MRI/CT images for testing
 ├── PROJECT_DOCUMENTATION.md  # Detailed architecture, algorithms, GPU parallelism & badge guide
 ├── requirements.txt          # Root dependencies for Docker / HF Spaces deployment
@@ -162,8 +188,8 @@ ParallelVision-Medical-Imaging/
 
 ## Disclaimer & Acknowledgments
 
-- **Educational / Research Use Only**: Classical K-Means and thresholding highlight pixel-intensity Regions of Interest (ROIs) and are **not** a clinical medical diagnosis tool.
-- Built upon the open-source foundation of [Hassaan-Asghar/Parallel-Image-Processing-Project](https://github.com/Hassaan-Asghar/Parallel-Image-Processing-Project), expanded by **Houssine ([HoussineS](https://github.com/HoussineS))** with skull stripping, modality detection, `ProcessPoolExecutor`, real progress tracking, per-image metrics, and **NVIDIA CUDA / CuPy GPU Stream parallelism**.
+- **Educational / Research Use Only**: Classical K-Means, thresholding, and the pretrained U-Net CNN highlight pixel-intensity Regions of Interest (ROIs) and are **not** a clinical medical diagnosis tool.
+- Built upon the open-source foundation of [Hassaan-Asghar/Parallel-Image-Processing-Project](https://github.com/Hassaan-Asghar/Parallel-Image-Processing-Project), expanded by **Houssine ([HoussineS](https://github.com/HoussineS))** with skull stripping, modality detection, `ProcessPoolExecutor`, real progress tracking, per-image metrics, **NVIDIA CUDA / CuPy GPU Stream parallelism**, and **pretrained U-Net CNN segmentation** (`mateuszbuda/brain-segmentation-pytorch`).
 
 ## License
 

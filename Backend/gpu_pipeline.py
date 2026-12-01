@@ -312,10 +312,17 @@ def gpu_process_single_image(img_path, img_data, lower_threshold, upper_threshol
     if seg_info:
         metrics["roi_area_pct"] = seg_info.get("roi_area_pct", 0)
         metrics["roi_bbox"] = seg_info.get("roi_bbox")
+        if "cnn_confidence" in seg_info:
+            metrics["cnn_confidence"] = seg_info["cnn_confidence"]
+        if "segment_method" in seg_info:
+            metrics["segment_method"] = seg_info["segment_method"]
 
     if mask is None:
         return img_path, enhanced_img, metrics
-    final_img = apply_mask_overlay(enhanced_img, mask)
+    if seg_status == "unet" and _GPU_CNN_IMPORT_OK:
+        final_img = apply_cnn_overlay(enhanced_img, mask)
+    else:
+        final_img = apply_mask_overlay(enhanced_img, mask)
     return img_path, final_img, metrics
 
 
