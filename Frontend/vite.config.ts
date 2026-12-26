@@ -8,6 +8,8 @@ const ORT_DIST = path.resolve(__dirname, "node_modules/onnxruntime-web/dist");
 const ORT_FILES = [
   "ort-wasm-simd-threaded.jsep.mjs",
   "ort-wasm-simd-threaded.jsep.wasm",
+  "ort-wasm-simd-threaded.asyncify.mjs",
+  "ort-wasm-simd-threaded.asyncify.wasm",
   "ort-wasm-simd-threaded.mjs",
   "ort-wasm-simd-threaded.wasm",
 ];

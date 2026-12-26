@@ -265,32 +265,42 @@ async function runWebGPUBatch(
     ? (img: Uint8ClampedArray, w: number, h: number) => runBrowserUnet(img, w, h, true)
     : undefined;
 
-  for (let i = 0; i < images.length; i++) {
-    const img = images[i];
-    const tImg = performance.now();
-    const res = await processSingleImageWebGPU(img.rgba, img.width, img.height, {
-      mode: options.mode,
-      noiseMode: options.noise_mode,
-      enhanceMode: options.enhance_mode,
-      segmentMode: options.segment_mode,
-      lower,
-      upper,
-      runUnetFn,
-    });
-    const imgSec = (performance.now() - tImg) / 1000;
-    items.push({
-      name: img.name,
-      originalUrl: img.originalUrl,
-      width: img.width,
-      height: img.height,
-      rgba: res.rgba,
-      metrics: res.metrics,
-    });
-    stageTimings.denoise += res.metrics.denoise_time || 0;
-    stageTimings.enhance += res.metrics.enhance_time || 0;
-    stageTimings.segment += res.metrics.segment_time || 0;
-    perImageTimes.push(Math.round(imgSec * 10000) / 10000);
-    onProgress?.(i + 1);
+  let completed = 0;
+  const results = await Promise.all(
+    images.map(async (img) => {
+      const tImg = performance.now();
+      const res = await processSingleImageWebGPU(img.rgba, img.width, img.height, {
+        mode: options.mode,
+        noiseMode: options.noise_mode,
+        enhanceMode: options.enhance_mode,
+        segmentMode: options.segment_mode,
+        lower,
+        upper,
+        runUnetFn,
+      });
+      const imgSec = (performance.now() - tImg) / 1000;
+      completed++;
+      onProgress?.(completed);
+      return {
+        item: {
+          name: img.name,
+          originalUrl: img.originalUrl,
+          width: img.width,
+          height: img.height,
+          rgba: res.rgba,
+          metrics: res.metrics,
+        },
+        imgSec,
+      };
+    })
+  );
+
+  for (const r of results) {
+    items.push(r.item);
+    stageTimings.denoise += r.item.metrics.denoise_time || 0;
+    stageTimings.enhance += r.item.metrics.enhance_time || 0;
+    stageTimings.segment += r.item.metrics.segment_time || 0;
+    perImageTimes.push(Math.round(r.imgSec * 10000) / 10000);
   }
 
   const totalSec = (performance.now() - start) / 1000;

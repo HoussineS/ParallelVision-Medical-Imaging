@@ -9,6 +9,7 @@ import { RoiBbox } from './types';
 
 let sessionPromise: Promise<{ session: ort.InferenceSession; provider: 'webgpu' | 'wasm' } | null> | null = null;
 let cachedProvider: 'webgpu' | 'wasm' | 'unavailable' = 'unavailable';
+let inferenceQueue: Promise<unknown> = Promise.resolve();
 
 function getModelUrl(): string {
   const base = import.meta.env.BASE_URL || '/';
@@ -147,15 +148,21 @@ export async function runBrowserUnet(
   const loaded = await getSession(preferGpu);
   if (!loaded) return null;
 
-  try {
-    const nchw = preprocessToUnetTensor(rgba, width, height);
-    const inputTensor = new ort.Tensor('float32', nchw, [1, 3, 256, 256]);
-    const outputs = await loaded.session.run({ input: inputTensor });
-    const outTensor = outputs.output || Object.values(outputs)[0];
-    const prob256 = outTensor.data as Float32Array;
-    return postprocessUnetProbMap(prob256, width, height, 0.5);
-  } catch (err) {
-    console.warn('Browser U-Net inference failed:', err);
-    return null;
-  }
+  const task = async () => {
+    try {
+      const nchw = preprocessToUnetTensor(rgba, width, height);
+      const inputTensor = new ort.Tensor('float32', nchw, [1, 3, 256, 256]);
+      const outputs = await loaded.session.run({ input: inputTensor });
+      const outTensor = outputs.output || Object.values(outputs)[0];
+      const prob256 = outTensor.data as Float32Array;
+      return postprocessUnetProbMap(prob256, width, height, 0.5);
+    } catch (err) {
+      console.warn('Browser U-Net inference failed:', err);
+      return null;
+    }
+  };
+
+  const runPromise = inferenceQueue.then(task, task);
+  inferenceQueue = runPromise.catch(() => null);
+  return runPromise;
 }
