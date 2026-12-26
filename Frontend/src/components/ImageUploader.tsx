@@ -1,7 +1,16 @@
 import { useState, useCallback } from 'react';
-import { Upload, X, Image as ImageIcon } from 'lucide-react';
+import { Upload, X, Sparkles, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+
+const SAMPLE_SCANS = [
+  'mri_brain_1.jpg',
+  'mri_brain_2.jpg',
+  'mri_brain_3.jpg',
+  'ct_brain_1.jpg',
+  'ct_brain_2.jpg',
+  'ct_brain_3.jpg',
+];
 
 interface ImageUploaderProps {
   onFilesSelected: (files: File[]) => void;
@@ -12,6 +21,7 @@ export function ImageUploader({ onFilesSelected, maxFiles = 10 }: ImageUploaderP
   const [isDragging, setIsDragging] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
+  const [loadingSamples, setLoadingSamples] = useState(false);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -67,6 +77,27 @@ export function ImageUploader({ onFilesSelected, maxFiles = 10 }: ImageUploaderP
     onFilesSelected([]);
   };
 
+  const loadSampleScans = async () => {
+    setLoadingSamples(true);
+    try {
+      const base = import.meta.env.BASE_URL || '/';
+      const prefix = base.endsWith('/') ? base : `${base}/`;
+      const loaded = await Promise.all(
+        SAMPLE_SCANS.map(async (name) => {
+          const res = await fetch(`${prefix}samples/${name}`);
+          if (!res.ok) throw new Error(`Failed to fetch ${name}`);
+          const blob = await res.blob();
+          return new File([blob], name, { type: blob.type || 'image/jpeg' });
+        })
+      );
+      addFiles(loaded);
+    } catch (err) {
+      console.error('Failed to load sample scans:', err);
+    } finally {
+      setLoadingSamples(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div
@@ -115,6 +146,26 @@ export function ImageUploader({ onFilesSelected, maxFiles = 10 }: ImageUploaderP
           </div>
         </div>
       </div>
+
+      {selectedFiles.length === 0 && (
+        <div className="flex justify-center">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loadingSamples}
+            onClick={loadSampleScans}
+            className="border-cyan-500/30 bg-cyan-950/20 hover:bg-cyan-900/30 text-cyan-300 gap-2"
+          >
+            {loadingSamples ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Sparkles className="w-4 h-4" />
+            )}
+            {loadingSamples ? 'Loading sample scans...' : 'Try with 6 Sample MRI & CT Scans'}
+          </Button>
+        </div>
+      )}
 
       {selectedFiles.length > 0 && (
         <div className="space-y-3 animate-fade-in">

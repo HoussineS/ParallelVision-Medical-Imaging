@@ -18,6 +18,7 @@ import {
   BatchResponse,
   DisplayResult,
   ImageMetrics,
+  SystemCapabilities,
 } from '@/lib/api';
 
 const CompactComparisonSlider = ({ clean, result, filename, metrics }: { clean: string, result: string, filename: string, metrics?: ImageMetrics }) => {
@@ -160,9 +161,7 @@ const Dashboard = () => {
   const [processingStage, setProcessingStage] = useState('');
   const [results, setResults] = useState<(BatchResponse & { displayResults: DisplayResult[] }) | null>(null);
   const [isZipping, setIsZipping] = useState(false);
-  const [gpuAvailable, setGpuAvailable] = useState<boolean>(false);
-  const [gpuName, setGpuName] = useState<string | null>(null);
-  const [cnnAvailable, setCnnAvailable] = useState<boolean>(false);
+  const [caps, setCaps] = useState<SystemCapabilities | null>(null);
 
   const [options, setOptions] = useState<ProcessOptions>({
     mode: 'auto',
@@ -173,17 +172,30 @@ const Dashboard = () => {
     executor_type: 'thread',
     max_workers: 'auto',
     compute_device: 'cpu',
+    execution_engine: 'browser',
   });
 
   const { toast } = useToast();
 
   useEffect(() => {
-    getSystemCapabilities().then((caps) => {
-      setGpuAvailable(caps.gpu_available);
-      setGpuName(caps.gpu_name);
-      setCnnAvailable(caps.cnn_available);
+    getSystemCapabilities().then((detected) => {
+      setCaps(detected);
+      setOptions((prev) => ({
+        ...prev,
+        execution_engine: detected.active_engine,
+      }));
     });
   }, []);
+
+  const isBackendEngine = options.execution_engine === 'backend' && Boolean(caps?.backend_online);
+  const gpuAvailable = isBackendEngine
+    ? Boolean(caps?.backend_gpu_available)
+    : Boolean(caps?.browser_gpu_available);
+  const gpuName = isBackendEngine ? caps?.backend_gpu_name : caps?.browser_gpu_name;
+  const cnnAvailable = isBackendEngine
+    ? Boolean(caps?.backend_cnn_available)
+    : Boolean(caps?.browser_cnn_available);
+  const cpuCores = caps?.cpu_cores || 4;
 
   const handleRunAnalysis = async () => {
     if (files.length === 0) {
@@ -263,19 +275,23 @@ const Dashboard = () => {
 
   const stageLabels: Record<string, string> = {
     uploading: 'Uploading files...',
-    loading: 'Loading images...',
-    serial_benchmark: 'Running serial CPU benchmark...',
-    parallel_processing: 'Running parallel CPU pipeline...',
+    loading: 'Decoding & analyzing scans...',
+    serial_benchmark: 'Running serial CPU benchmark (1 core)...',
+    parallel_processing: isBackendEngine
+      ? 'Running parallel CPU pipeline...'
+      : `Running parallel Web Workers (${cpuCores} CPU cores)...`,
     cpu_processing: 'Benchmarking Parallel CPU...',
-    gpu_processing: 'Running NVIDIA GPU pipeline (CUDA)...',
+    gpu_processing: isBackendEngine
+      ? 'Running NVIDIA GPU pipeline (CUDA)...'
+      : 'Running Browser GPU Compute Shaders (WebGPU)...',
     processing: 'Processing images...',
     done: 'Complete!',
   };
 
-  const deviceLabel = (device: string) => {
-    if (device === 'gpu') return '⚡ GPU (CUDA)';
+  const deviceLabel = (device: string, executorType?: string) => {
+    if (device === 'gpu') return executorType === 'webworker' ? '⚡ WebGPU' : '⚡ GPU (CUDA)';
     if (device === 'compare') return '⚖️ CPU vs GPU';
-    return '🖥️ CPU';
+    return executorType === 'webworker' ? '🖥️ Web Workers CPU' : '🖥️ CPU';
   };
 
   return (
@@ -337,23 +353,49 @@ const Dashboard = () => {
                       <div className="flex items-center gap-2">
                         <Cpu className="w-4 h-4 text-cyan-400" />
                         <span className="text-xs font-mono uppercase tracking-wider text-slate-300 font-bold">
-                          Compute Engine (CPU vs GPU)
+                          Compute Engine ({isBackendEngine ? 'Local Python Backend' : 'Your Browser Hardware'})
                         </span>
                       </div>
-                      <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-mono ${
-                        gpuAvailable
-                          ? 'bg-green-500/15 text-green-300 border border-green-500/30'
-                          : 'bg-slate-800 text-slate-400 border border-white/10'
-                      }`}>
-                        {gpuAvailable ? `CUDA Ready: ${gpuName || 'NVIDIA GPU'}` : 'GPU Offline (CPU Only)'}
-                      </span>
-                      <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-mono ml-2 ${
-                        cnnAvailable
-                          ? 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
-                          : 'bg-slate-800 text-slate-400 border border-white/10'
-                      }`}>
-                        {cnnAvailable ? '🤖 U-Net CNN Ready' : 'CNN Not Loaded'}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {caps?.backend_online && (
+                          <div className="inline-flex rounded-full bg-slate-900 border border-white/10 p-0.5 text-[11px] font-mono">
+                            <button
+                              type="button"
+                              onClick={() => setOptions((p) => ({ ...p, execution_engine: 'browser', compute_device: 'cpu' }))}
+                              className={`px-2.5 py-0.5 rounded-full transition-colors ${
+                                !isBackendEngine ? 'bg-cyan-600 text-white' : 'text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              Browser Edge
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setOptions((p) => ({ ...p, execution_engine: 'backend', compute_device: 'cpu' }))}
+                              className={`px-2.5 py-0.5 rounded-full transition-colors ${
+                                isBackendEngine ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              Python CUDA
+                            </button>
+                          </div>
+                        )}
+                        <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-mono ${
+                          gpuAvailable
+                            ? 'bg-green-500/15 text-green-300 border border-green-500/30'
+                            : 'bg-slate-800 text-slate-400 border border-white/10'
+                        }`}>
+                          {gpuAvailable
+                            ? `${isBackendEngine ? 'CUDA' : 'WebGPU'} Ready: ${gpuName || 'Hardware GPU'}`
+                            : 'GPU Unavailable (CPU Only)'}
+                        </span>
+                        <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-mono ${
+                          cnnAvailable
+                            ? 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
+                            : 'bg-slate-800 text-slate-400 border border-white/10'
+                        }`}>
+                          {cnnAvailable ? '🤖 U-Net CNN Ready' : 'CNN Not Loaded'}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -370,7 +412,9 @@ const Dashboard = () => {
                           <span>🖥️</span> CPU Parallel
                         </div>
                         <div className="text-[11px] text-slate-400 mt-1">
-                          Multi-core NumPy & OpenCV
+                          {isBackendEngine
+                            ? 'Multi-core NumPy & OpenCV'
+                            : `Web Workers (${cpuCores} CPU cores)`}
                         </div>
                       </button>
 
@@ -387,10 +431,12 @@ const Dashboard = () => {
                         }`}
                       >
                         <div className="font-bold text-sm flex items-center gap-2">
-                          <span>⚡</span> GPU Parallel (CUDA)
+                          <span>⚡</span> {isBackendEngine ? 'GPU Parallel (CUDA)' : 'GPU Parallel (WebGPU)'}
                         </div>
                         <div className="text-[11px] text-slate-400 mt-1">
-                          CUDA Streams + GPU K-Means
+                          {isBackendEngine
+                            ? 'CUDA Streams + GPU K-Means'
+                            : 'WGSL Compute Shaders + WebGPU'}
                         </div>
                       </button>
 
@@ -540,7 +586,13 @@ const Dashboard = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="bg-black/50 border border-blue-500/30 rounded-2xl p-6">
                     <div className="text-blue-400 text-xs font-bold uppercase tracking-wider mb-2">
-                      🖥️ Parallel CPU ({results.metrics.executor_type === 'process' ? 'ProcessPool' : 'ThreadPool'})
+                      🖥️ Parallel CPU (
+                      {results.metrics.executor_type === 'webworker'
+                        ? `Web Workers ×${results.metrics.max_workers}`
+                        : results.metrics.executor_type === 'process'
+                        ? 'ProcessPool'
+                        : 'ThreadPool'}
+                      )
                     </div>
                     <div className="text-5xl font-black text-white">{results.metrics.cpu_vs_gpu.cpu_time_sec}s</div>
                     <div className="mt-4 space-y-1.5 text-xs text-slate-300 font-mono">
@@ -561,7 +613,9 @@ const Dashboard = () => {
 
                   <div className="bg-black/50 border border-green-500/30 rounded-2xl p-6">
                     <div className="text-green-400 text-xs font-bold uppercase tracking-wider mb-2">
-                      ⚡ NVIDIA GPU (CUDA / CuPy)
+                      ⚡ {results.metrics.executor_type === 'webworker'
+                        ? `Browser GPU (WebGPU — ${results.metrics.gpu_name || 'Hardware GPU'})`
+                        : `NVIDIA GPU (CUDA / CuPy)`}
                     </div>
                     <div className="text-5xl font-black text-white">{results.metrics.cpu_vs_gpu.gpu_time_sec}s</div>
                     <div className="mt-4 space-y-1.5 text-xs text-slate-300 font-mono">
@@ -603,7 +657,11 @@ const Dashboard = () => {
                     </p>
                     <div className="flex flex-wrap items-center gap-2 mt-3">
                       <span className="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-bold uppercase">
-                        {results.metrics.executor_type === 'process' ? 'ProcessPool' : 'ThreadPool'}
+                        {results.metrics.executor_type === 'webworker'
+                          ? 'WebWorkers'
+                          : results.metrics.executor_type === 'process'
+                          ? 'ProcessPool'
+                          : 'ThreadPool'}
                       </span>
                       <span className="px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 text-[10px] font-bold">
                         Workers: {results.metrics.max_workers}
@@ -613,7 +671,7 @@ const Dashboard = () => {
                           ? 'bg-green-500/20 text-green-300'
                           : 'bg-blue-500/20 text-blue-300'
                       }`}>
-                        {deviceLabel(results.metrics.compute_device)}
+                        {deviceLabel(results.metrics.compute_device, results.metrics.executor_type)}
                       </span>
                     </div>
                   </div>
@@ -648,7 +706,9 @@ const Dashboard = () => {
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded bg-green-500/20 text-green-400 text-[10px] font-bold">
                         {results.metrics.compute_device === 'gpu' || results.metrics.compute_device === 'compare'
-                          ? 'CUDA CORES UTILIZED'
+                          ? results.metrics.executor_type === 'webworker'
+                            ? 'WEBGPU CORES UTILIZED'
+                            : 'CUDA CORES UTILIZED'
                           : 'ACTIVE CORES UTILIZED'}
                       </span>
                     </div>

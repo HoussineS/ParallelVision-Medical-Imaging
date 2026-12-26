@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { healthCheck, API_BASE_URL } from '@/lib/api';
-import { CheckCircle2, XCircle, Loader2, Settings } from 'lucide-react';
+import { getSystemCapabilities, SystemCapabilities, API_BASE_URL } from '@/lib/api';
+import { CheckCircle2, Cpu, Loader2, Settings, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface ApiStatusProps {
@@ -9,22 +9,26 @@ interface ApiStatusProps {
 
 export function ApiStatus({ onStatusChange }: ApiStatusProps) {
   const [status, setStatus] = useState<'checking' | 'connected' | 'disconnected'>('checking');
+  const [caps, setCaps] = useState<SystemCapabilities | null>(null);
 
-  const updateStatus = (newStatus: 'checking' | 'connected' | 'disconnected') => {
-    setStatus(newStatus);
-    if (onStatusChange) {
-      onStatusChange(newStatus);
+  const checkAll = async () => {
+    setStatus('checking');
+    onStatusChange?.('checking');
+    try {
+      const c = await getSystemCapabilities();
+      setCaps(c);
+      // Always ready because Browser Engine (Web Workers + WebGPU) runs right on user hardware
+      setStatus('connected');
+      onStatusChange?.('connected');
+    } catch {
+      setStatus('disconnected');
+      onStatusChange?.('disconnected');
     }
   };
 
   useEffect(() => {
-    const checkConnection = async () => {
-      const isConnected = await healthCheck();
-      updateStatus(isConnected ? 'connected' : 'disconnected');
-    };
-
-    checkConnection();
-    const interval = setInterval(checkConnection, 30000);
+    checkAll();
+    const interval = setInterval(checkAll, 30000);
     return () => clearInterval(interval);
   }, []);
 
@@ -32,55 +36,74 @@ export function ApiStatus({ onStatusChange }: ApiStatusProps) {
     <div className="w-full">
       <div className="flex items-center gap-2 mb-4 px-1">
         <Settings className="w-4 h-4 text-muted-foreground" />
-        <h3 className="text-base font-semibold text-foreground">Backend Connection</h3>
+        <h3 className="text-base font-semibold text-foreground">Compute Engine Status</h3>
       </div>
 
       <div className="space-y-3">
-        {/* Main Status Row */}
+        {/* Browser Client-Side Engine Status (always works on user hardware) */}
         <div className="flex items-start gap-3 p-4 bg-secondary/50 rounded-xl border border-white/5">
           <div className="flex-shrink-0 mt-0.5">
-            {status === 'checking' && (
+            {status === 'checking' ? (
               <Loader2 className="w-5 h-5 text-muted-foreground animate-spin" />
-            )}
-            {status === 'connected' && (
+            ) : (
               <CheckCircle2 className="w-5 h-5 text-green-500" />
             )}
-            {status === 'disconnected' && (
-              <XCircle className="w-5 h-5 text-red-500" />
-            )}
           </div>
-          
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-foreground mb-0.5">Python Backend</p>
-            {/* 'break-all' ensures long URLs wrap on mobile so the box fits */}
-            <p className="text-xs text-muted-foreground font-mono break-all leading-relaxed">
-              {API_BASE_URL}
+
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="text-sm font-medium text-foreground">
+              Browser Edge Engine (Your Device)
             </p>
+            {caps ? (
+              <div className="text-xs text-muted-foreground font-mono space-y-0.5">
+                <p className="flex items-center gap-1.5">
+                  <Cpu className="w-3 h-3 text-blue-400" />
+                  <span>{caps.cpu_cores} CPU Cores (Web Workers)</span>
+                </p>
+                <p className="flex items-center gap-1.5">
+                  <Sparkles className="w-3 h-3 text-green-400" />
+                  <span>
+                    {caps.browser_gpu_available
+                      ? `WebGPU: ${caps.browser_gpu_name}`
+                      : 'WebGPU unavailable (CPU mode)'}
+                  </span>
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground font-mono">Detecting CPU & GPU...</p>
+            )}
           </div>
         </div>
 
-        {status === 'disconnected' && (
-          <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl">
-            <p className="text-sm text-red-400 mb-1 font-medium">Backend not reachable</p>
-            <p className="text-xs text-muted-foreground break-all">
-              Make sure your backend is running at:
-              <br />
-              <code className="text-red-300/80 select-all">{API_BASE_URL}</code>
+        {/* Optional Local Python CUDA Backend */}
+        {caps?.backend_online ? (
+          <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl">
+            <p className="text-xs text-emerald-300 font-medium">
+              Python CUDA Backend Connected ({API_BASE_URL})
+            </p>
+            <p className="text-[11px] text-slate-400 font-mono mt-0.5">
+              {caps.backend_gpu_available
+                ? `CUDA: ${caps.backend_gpu_name}`
+                : 'CPU FastAPI mode'}
+            </p>
+          </div>
+        ) : (
+          <div className="p-3 bg-cyan-500/5 border border-cyan-500/15 rounded-xl">
+            <p className="text-xs text-cyan-300 font-medium">
+              Zero-Server Web Mode Active
+            </p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Scans run privately on your own CPU & GPU inside your browser.
             </p>
           </div>
         )}
 
-        <Button 
-          variant="outline" 
+        <Button
+          variant="outline"
           className="w-full h-10 border-white/10 hover:bg-white/5 hover:text-white transition-colors"
-          onClick={() => {
-            updateStatus('checking');
-            healthCheck().then(connected => 
-              updateStatus(connected ? 'connected' : 'disconnected')
-            );
-          }}
+          onClick={checkAll}
         >
-          Refresh Connection
+          Refresh Hardware Detection
         </Button>
       </div>
     </div>

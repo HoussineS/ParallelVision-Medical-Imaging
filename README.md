@@ -4,6 +4,9 @@ A full-stack **parallel & GPU-accelerated medical image processing platform** bu
 
 ParallelVision compares **Serial CPU**, **Parallel CPU (`ThreadPool` / `ProcessPool`)**, and **NVIDIA GPU Parallelism (CUDA Cores + CUDA Streams)** side by side on Brain MRI, Brain CT, and Chest CT scans — with automatic noise estimation, contrast enhancement, skull stripping, **pretrained U-Net CNN brain tumor segmentation**, and Region-of-Interest (ROI) detection.
 
+> **Live Web App (Runs on YOUR CPU & GPU):** **https://houssines.github.io/ParallelVision-Medical-Imaging/**  
+> No server GPU needed — when opened in Chrome/Edge, **Web Workers** parallelize across your own CPU cores and **WebGPU + ONNX Runtime Web** run compute shaders and the pretrained U-Net CNN directly on your own GPU (with automatic CPU/WASM fallback, plus optional Local Python CUDA mode when running locally).
+
 > **Full Technical Explanation:** See [PROJECT_DOCUMENTATION.md](./PROJECT_DOCUMENTATION.md) for deep explanations of every algorithm, CPU/GPU parallelism mechanics, and what every badge and color overlay means.
 
 ---

@@ -1,6 +1,13 @@
 import axios from 'axios';
+import { getBrowserCapabilities } from './browserEngine/capabilities';
+import { runBrowserBatch } from './browserEngine/browserRunner';
 
-export const API_BASE_URL = import.meta.env.VITE_API_URL;
+export const API_BASE_URL =
+  import.meta.env.VITE_API_URL ||
+  (typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+    ? 'http://127.0.0.1:8000'
+    : '');
 
 export interface ImageMetrics {
   modality_detected?: string;
@@ -93,34 +100,73 @@ export interface ProcessOptions {
   executor_type: 'thread' | 'process';
   max_workers: string;
   compute_device: 'cpu' | 'gpu' | 'compare';
+  /** 'browser' runs directly on visitor's CPU (Web Workers) & GPU (WebGPU). 'backend' uses FastAPI/CUDA. */
+  execution_engine?: 'browser' | 'backend';
+}
+
+export interface SystemCapabilities {
+  online: boolean;
+  backend_online: boolean;
+  active_engine: 'browser' | 'backend';
+  cpu_cores: number;
+  gpu_available: boolean;
+  gpu_name: string | null;
+  cnn_available: boolean;
+  browser_gpu_available: boolean;
+  browser_gpu_name: string | null;
+  browser_cnn_available: boolean;
+  backend_gpu_available: boolean;
+  backend_gpu_name: string | null;
+  backend_cnn_available: boolean;
 }
 
 export const healthCheck = async (): Promise<boolean> => {
+  if (!API_BASE_URL) return false;
   try {
-    const res = await axios.get(`${API_BASE_URL}/api/health`);
+    const res = await axios.get(`${API_BASE_URL}/api/health`, { timeout: 1200 });
     return res.data.status === 'online';
-  } catch (error) {
+  } catch {
     return false;
   }
 };
 
-export const getSystemCapabilities = async (): Promise<{
-  online: boolean;
-  gpu_available: boolean;
-  gpu_name: string | null;
-  cnn_available: boolean;
-}> => {
-  try {
-    const res = await axios.get(`${API_BASE_URL}/api/health`);
-    return {
-      online: res.data.status === 'online',
-      gpu_available: Boolean(res.data.gpu_available),
-      gpu_name: res.data.gpu_name || null,
-      cnn_available: Boolean(res.data.cnn_available),
-    };
-  } catch (error) {
-    return { online: false, gpu_available: false, gpu_name: null, cnn_available: false };
+export const getSystemCapabilities = async (): Promise<SystemCapabilities> => {
+  const browserCaps = await getBrowserCapabilities();
+
+  let backendOnline = false;
+  let backendGpuAvailable = false;
+  let backendGpuName: string | null = null;
+  let backendCnnAvailable = false;
+
+  if (API_BASE_URL) {
+    try {
+      const res = await axios.get(`${API_BASE_URL}/api/health`, { timeout: 1200 });
+      backendOnline = res.data.status === 'online';
+      backendGpuAvailable = Boolean(res.data.gpu_available);
+      backendGpuName = res.data.gpu_name || null;
+      backendCnnAvailable = Boolean(res.data.cnn_available);
+    } catch {
+      backendOnline = false;
+    }
   }
+
+  const activeEngine: 'browser' | 'backend' = backendOnline ? 'backend' : 'browser';
+
+  return {
+    online: true, // Browser engine is always ready
+    backend_online: backendOnline,
+    active_engine: activeEngine,
+    cpu_cores: browserCaps.cpuCores,
+    gpu_available: backendOnline ? backendGpuAvailable : browserCaps.webgpuAvailable,
+    gpu_name: backendOnline ? backendGpuName : browserCaps.gpuName,
+    cnn_available: backendOnline ? backendCnnAvailable : browserCaps.cnnAvailable,
+    browser_gpu_available: browserCaps.webgpuAvailable,
+    browser_gpu_name: browserCaps.gpuName,
+    browser_cnn_available: browserCaps.cnnAvailable,
+    backend_gpu_available: backendGpuAvailable,
+    backend_gpu_name: backendGpuName,
+    backend_cnn_available: backendCnnAvailable,
+  };
 };
 
 export const processImages = async (
@@ -128,6 +174,13 @@ export const processImages = async (
   options: ProcessOptions,
   onProgress?: (completed: number, total: number, stage: string) => void
 ): Promise<BatchResponse> => {
+  const wantBackend = options.execution_engine === 'backend';
+  const canUseBackend = wantBackend && (await healthCheck());
+
+  if (!canUseBackend) {
+    return runBrowserBatch(files, options, onProgress);
+  }
+
   const formData = new FormData();
 
   files.forEach((file) => {
